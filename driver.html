@@ -1,0 +1,208 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Smart192 - Driver Terminal</title>
+<link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+<script src="/socket.io/socket.io.js"></script>
+<style>
+  :root {
+    --bg: #F8FAFC;
+    --surface: #FFFFFF;
+    --border: #E2E8F0;
+    --text-main: #0F172A;
+    --text-muted: #64748B;
+    --primary: #2563EB;
+    --danger: #EF4444;
+    --warning: #F59E0B;
+    --success: #10B981;
+    --purple: #8B5CF6;
+  }
+  
+  body { background: var(--bg); margin: 0; font-family: 'DM Sans', sans-serif; display: flex; flex-direction: column; height: 100vh; overflow: hidden; }
+  
+  /* HEADER */
+  .header { background: #1E293B; color: white; height: 60px; display: flex; align-items: center; justify-content: space-between; padding: 0 24px; flex-shrink: 0; box-shadow: 0 4px 6px -1px rgba(0,0,0,0.1); z-index: 10; }
+  .logo { font-weight: 700; font-size: 18px; display: flex; align-items: center; gap: 8px;}
+  .driver-info { font-size: 14px; font-weight: 600; display: flex; align-items: center; gap: 12px; }
+  .status-dot { width: 10px; height: 10px; background: var(--danger); border-radius: 50%; display: inline-block; animation: pulse 1.5s infinite; }
+
+  @keyframes pulse { 0% { box-shadow: 0 0 0 0 rgba(239, 68, 68, 0.7); } 70% { box-shadow: 0 0 0 10px rgba(239, 68, 68, 0); } 100% { box-shadow: 0 0 0 0 rgba(239, 68, 68, 0); } }
+
+  /* MAIN TABLET LAYOUT */
+  .main-content { display: flex; flex: 1; min-height: 0; }
+  
+  /* LEFT: MISSION PANEL */
+  .mission-panel { width: 380px; background: var(--surface); border-right: 1px solid var(--border); display: flex; flex-direction: column; padding: 24px; gap: 20px; box-shadow: 2px 0 10px rgba(0,0,0,0.05); z-index: 5; }
+  
+  .status-banner { background: #FEE2E2; color: #991B1B; padding: 12px; border-radius: 8px; font-weight: 700; text-align: center; text-transform: uppercase; letter-spacing: 1px; font-size: 14px; border: 1px solid #FECACA; transition: 0.3s; }
+  
+  .mission-details { display: flex; flex-direction: column; gap: 16px; flex: 1; }
+  .detail-group { display: flex; flex-direction: column; gap: 4px; }
+  .detail-label { font-size: 12px; font-weight: 700; color: var(--text-muted); text-transform: uppercase; }
+  .detail-value { font-size: 18px; font-weight: 700; color: var(--text-main); }
+  .detail-value.address { font-size: 24px; color: var(--primary); }
+  
+  .balise-container { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+  .balise { padding: 6px 12px; border-radius: 6px; font-size: 13px; font-weight: 700; display: flex; align-items: center; gap: 6px; text-transform: uppercase; }
+  .balise-red { background: var(--danger); color: white; }
+  .balise-patient { background: #F3E8FF; color: var(--purple); }
+
+  /* INTERACTIVE BUTTONS */
+  .action-buttons { display: flex; flex-direction: column; gap: 16px; margin-top: auto; }
+  .btn { padding: 20px; border-radius: 12px; font-size: 18px; font-weight: 700; cursor: pointer; border: none; transition: 0.2s; display: flex; justify-content: center; align-items: center; gap: 10px; color: white; box-shadow: 0 4px 6px rgba(0,0,0,0.1); }
+  
+  .btn-patient { background: var(--primary); }
+  .btn-patient:hover { background: #1D4ED8; }
+  .btn-patient.completed { background: var(--success); cursor: default; }
+  
+  .btn-hospital { background: var(--warning); color: #78350F; opacity: 0.4; cursor: not-allowed; box-shadow: none; }
+  .btn-hospital.active { opacity: 1; cursor: pointer; box-shadow: 0 4px 6px rgba(0,0,0,0.1); }
+  .btn-hospital.active:hover { background: #D97706; color: white; }
+  .btn-hospital.completed { background: var(--success); color: white; cursor: default; }
+
+  /* RIGHT: GPS MAP */
+  .map-panel { flex: 1; position: relative; background: #E2E8F0; }
+  .map-iframe { width: 100%; height: 100%; border: none; }
+  
+  /* GPS Overlay UI Elements */
+  .gps-overlay { position: absolute; top: 20px; left: 20px; background: rgba(255,255,255,0.9); padding: 12px 20px; border-radius: 8px; box-shadow: 0 4px 10px rgba(0,0,0,0.1); font-weight: 700; font-size: 18px; display: flex; align-items: center; gap: 10px; border: 1px solid var(--border); backdrop-filter: blur(4px); }
+  .eta-text { color: var(--primary); font-size: 24px; }
+
+  /* Fake Map Markers & Path */
+  .map-path { position: absolute; top: 35%; left: 45%; width: 200px; height: 150px; border-left: 6px dashed var(--primary); border-bottom: 6px dashed var(--primary); border-bottom-left-radius: 20px; opacity: 0.6; }
+  .marker-patient { position: absolute; top: 35%; left: 45%; transform: translate(-50%, -50%); font-size: 40px; text-shadow: 0 4px 6px rgba(0,0,0,0.3); animation: bounce 2s infinite; }
+  .marker-amb { position: absolute; top: 60%; left: 60%; transform: translate(-50%, -50%); font-size: 40px; filter: drop-shadow(0 4px 6px rgba(0,0,0,0.3)); transition: all 1s ease; }
+
+  @keyframes bounce { 0%, 100% { transform: translate(-50%, -50%); } 50% { transform: translate(-50%, -60%); } }
+
+</style>
+</head>
+<body>
+
+  <div class="header">
+    <div class="logo">🚑 Smart192 | AMB-04 Terminal</div>
+    <div class="driver-info">
+      <span class="status-dot" id="header-status-dot"></span>
+      <span id="header-status-text">DISPATCHED: Code Red</span>
+    </div>
+  </div>
+
+  <div class="main-content">
+    
+    <div class="mission-panel">
+      
+      <div class="status-banner" id="status-banner">
+        🚨 En Route to Patient
+      </div>
+
+      <div class="mission-details">
+        <div class="detail-group">
+          <span class="detail-label">Destination Address</span>
+          <span class="detail-value address">Avenue Habib Bourguiba, Tunis</span>
+        </div>
+
+        <div class="detail-group">
+          <span class="detail-label">Patient Information</span>
+          <div class="balise-container">
+            <span class="balise balise-red">🔴 Code Red</span>
+            <span class="balise balise-patient">👤 45 Y/O - Male</span>
+            <span class="balise" style="background:#E2E8F0;">ALS Required</span>
+          </div>
+        </div>
+
+        <div class="detail-group" style="margin-top: 10px;">
+          <span class="detail-label">Dispatch Notes</span>
+          <span class="detail-value" style="font-size: 14px; font-weight: 500; color: var(--text-muted); line-height: 1.5;">
+            Severe trauma reported. Patient is unconscious. Prepare for immediate airway management. 
+          </span>
+        </div>
+      </div>
+
+      <div class="action-buttons">
+        <button class="btn btn-patient" id="btn-patient" onclick="arriveAtPatient()">
+          📍 Arrived at Patient
+        </button>
+        
+        <button class="btn btn-hospital" id="btn-hospital" onclick="arriveAtHospital()" disabled>
+          🏥 Arrived at Hospital
+        </button>
+      </div>
+
+    </div>
+
+    <div class="map-panel">
+      <iframe class="map-iframe" src="https://www.openstreetmap.org/export/embed.html?bbox=10.16%2C36.78%2C10.20%2C36.82&layer=mapnik"></iframe>
+      
+      <div class="gps-overlay" id="gps-overlay">
+        ETA: <span class="eta-text" id="eta-time">4 mins</span>
+      </div>
+
+      <div class="map-path" id="map-path"></div>
+      <div class="marker-patient" id="marker-patient">🚨</div>
+      <div class="marker-amb" id="marker-amb">🚑</div>
+    </div>
+
+  </div>
+
+  <script>
+    // Logic for the Driver's Interactive Buttons
+    
+    function arriveAtPatient() {
+      // 1. Update the Patient Button
+      const btnPatient = document.getElementById('btn-patient');
+      btnPatient.innerHTML = "✅ Patient Secured";
+      btnPatient.classList.add('completed');
+      btnPatient.disabled = true;
+
+      // 2. Unlock the Hospital Button
+      const btnHospital = document.getElementById('btn-hospital');
+      btnHospital.disabled = false;
+      btnHospital.classList.add('active');
+
+      // 3. Update the Banners and Text
+      const statusBanner = document.getElementById('status-banner');
+      statusBanner.style.background = '#FEF3C7'; // Yellow background
+      statusBanner.style.color = '#92400E';
+      statusBanner.style.borderColor = '#FDE68A';
+      statusBanner.innerText = "🚑 En Route to Hospital";
+
+      document.getElementById('header-status-text').innerText = "TRANSPORTING: Charles Nicolle ER";
+      document.getElementById('header-status-dot').style.background = "var(--warning)";
+
+      // 4. Update the GPS Map info
+      document.getElementById('eta-time').innerText = "8 mins";
+      document.getElementById('marker-patient').innerText = "🏥"; // Change destination to hospital icon
+      
+      // Move the ambulance marker to the patient's spot to simulate driving
+      document.getElementById('marker-amb').style.top = '35%';
+      document.getElementById('marker-amb').style.left = '45%';
+      document.getElementById('map-path').style.display = 'none'; // Hide old path
+    }
+
+    function arriveAtHospital() {
+      // 1. Update the Hospital Button
+      const btnHospital = document.getElementById('btn-hospital');
+      btnHospital.innerHTML = "✅ Mission Complete";
+      btnHospital.classList.add('completed');
+      btnHospital.disabled = true;
+
+      // 2. Update the Banners and Text to Available state
+      const statusBanner = document.getElementById('status-banner');
+      statusBanner.style.background = '#D1FAE5'; // Green background
+      statusBanner.style.color = '#065F46';
+      statusBanner.style.borderColor = '#A7F3D0';
+      statusBanner.innerText = "🟢 Unit Available";
+
+      document.getElementById('header-status-text').innerText = "AVAILABLE: Awaiting Dispatch";
+      document.getElementById('header-status-dot').style.background = "var(--success)";
+      
+      // 3. Clear GPS
+      document.getElementById('gps-overlay').style.display = 'none';
+      document.getElementById('marker-patient').style.display = 'none';
+    }
+  </script>
+
+</body>
+</html>

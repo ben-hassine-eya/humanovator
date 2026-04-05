@@ -1,0 +1,294 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Smart192 - Command Center</title>
+<link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+<script src="/socket.io/socket.io.js"></script>
+<style>
+  :root {
+    --bg: #F1F5F9;
+    --surface: #FFFFFF;
+    --border: #E2E8F0;
+    --text-main: #0F172A;
+    --text-muted: #64748B;
+    --primary: #2563EB;
+    --danger: #EF4444;
+    --warning: #F59E0B;
+    --success: #10B981;
+    --purple: #8B5CF6;
+  }
+  
+  body { background: var(--bg); margin: 0; font-family: 'DM Sans', sans-serif; display: flex; flex-direction: column; height: 100vh; overflow: hidden; }
+  
+  /* HEADER */
+  .header { background: var(--surface); height: 64px; border-bottom: 1px solid var(--border); display: flex; align-items: center; justify-content: space-between; padding: 0 24px; flex-shrink: 0; }
+  .logo { font-weight: 700; font-size: 18px; display: flex; align-items: center; gap: 8px;}
+  .logout { color: var(--text-muted); text-decoration: none; font-size: 14px; font-weight: 600; padding: 8px 16px; border: 1px solid var(--border); border-radius: 6px; transition: 0.2s;}
+  .logout:hover { background: #F8FAFC; color: var(--text-main); }
+
+  /* MAIN LAYOUT */
+  .main-wrapper { padding: 20px 24px; display: flex; flex-direction: column; gap: 20px; flex: 1; overflow-y: auto; }
+
+  /* KPI DASHBOARD ROW */
+  .kpi-row { display: flex; gap: 16px; }
+  .kpi-card { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 16px; flex: 1; box-shadow: 0 2px 4px rgba(0,0,0,0.02); display: flex; flex-direction: column; gap: 4px;}
+  .kpi-title { font-size: 11px; font-weight: 700; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.5px; }
+  .kpi-value { font-size: 28px; font-weight: 700; }
+  .kpi-desc { font-size: 12px; color: var(--text-muted); }
+  
+  .val-danger { color: var(--danger); }
+  .val-success { color: var(--success); }
+  .val-primary { color: var(--primary); }
+
+  /* CONTENT GRID: Form (Left) + Map & Board (Right) */
+  .content-grid { display: flex; gap: 20px; flex: 1; min-height: 0; }
+  
+  /* LEFT: INPUT FORM */
+  .form-panel { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; width: 320px; display: flex; flex-direction: column; box-shadow: 0 4px 6px -1px rgba(0,0,0,0.05); flex-shrink: 0; }
+  .form-header { padding: 16px; border-bottom: 1px solid var(--border); background: #F8FAFC; border-radius: 12px 12px 0 0; font-weight: 700; }
+  .form-body { padding: 16px; display: flex; flex-direction: column; gap: 16px; }
+  
+  .input-group { display: flex; flex-direction: column; gap: 6px; }
+  .input-row { display: flex; gap: 12px; }
+  .input-row .input-group { flex: 1; }
+  .input-group label { font-size: 12px; font-weight: 600; color: var(--text-muted); text-transform: uppercase; }
+  .input-group input, .input-group select { padding: 10px; border: 1px solid var(--border); border-radius: 6px; font-family: 'DM Sans'; font-size: 14px; outline: none; background: #F8FAFC; width: 100%; box-sizing: border-box;}
+  .input-group input:focus, .input-group select:focus { border-color: var(--primary); background: var(--surface); }
+  
+  .submit-btn { background: var(--primary); color: white; border: none; padding: 12px; border-radius: 6px; font-weight: 600; cursor: pointer; transition: 0.2s; font-size: 14px; margin-top: 8px; }
+  .submit-btn:hover { background: #1D4ED8; }
+
+  /* RIGHT SIDE: Map + Triage Board */
+  .right-panel { flex: 1; display: flex; flex-direction: column; gap: 20px; overflow: hidden; }
+
+  /* LIVE MAP */
+  .map-container { background: #E2E8F0; height: 300px; border-radius: 12px; border: 1px solid var(--border); overflow: hidden; position: relative; box-shadow: 0 4px 6px -1px rgba(0,0,0,0.05); flex-shrink: 0;}
+  .map-iframe { width: 100%; height: 100%; border: none; }
+  
+  /* Fake Map Markers for Pitch Effect */
+  .marker-amb { position: absolute; top: 40%; left: 55%; background: var(--primary); color: white; width: 28px; height: 28px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 12px; border: 3px solid white; box-shadow: 0 2px 5px rgba(0,0,0,0.3); }
+  .marker-incident { position: absolute; top: 60%; left: 45%; background: var(--danger); width: 16px; height: 16px; border-radius: 50%; border: 2px solid white; box-shadow: 0 0 0 4px rgba(239, 68, 68, 0.3); animation: pulse 1.5s infinite; }
+  @keyframes pulse { 0% { box-shadow: 0 0 0 0 rgba(239, 68, 68, 0.7); } 70% { box-shadow: 0 0 0 15px rgba(239, 68, 68, 0); } 100% { box-shadow: 0 0 0 0 rgba(239, 68, 68, 0); } }
+  .map-badge { position: absolute; top: 10px; left: 10px; background: white; padding: 6px 12px; border-radius: 6px; font-size: 12px; font-weight: 700; box-shadow: 0 2px 4px rgba(0,0,0,0.1); border: 1px solid var(--border); }
+
+  /* TRIAGE BOARD (KANBAN) */
+  .triage-board { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; flex: 1; min-height: 0; }
+  .triage-col { background: #E2E8F0; border-radius: 12px; display: flex; flex-direction: column; overflow: hidden; }
+  
+  .col-header { padding: 12px 16px; font-weight: 700; font-size: 14px; display: flex; justify-content: space-between; align-items: center; color: white; }
+  .header-red { background: var(--danger); }
+  .header-yellow { background: var(--warning); color: #78350F; }
+  .header-green { background: var(--success); }
+  .case-count { background: rgba(255,255,255,0.3); padding: 2px 8px; border-radius: 20px; font-size: 12px; }
+  .col-cases { padding: 12px; display: flex; flex-direction: column; gap: 12px; overflow-y: auto; flex: 1; }
+
+  /* EMERGENCY CARD & BALISES */
+  .emergency-card { background: var(--surface); border-radius: 8px; padding: 16px; box-shadow: 0 2px 4px rgba(0,0,0,0.05); border-left: 4px solid; animation: slideIn 0.3s ease; display: flex; flex-direction: column; gap: 12px; }
+  @keyframes slideIn { from { opacity: 0; transform: translateY(-10px); } to { opacity: 1; transform: translateY(0); } }
+  .card-red { border-left-color: var(--danger); }
+  .card-yellow { border-left-color: var(--warning); }
+  .card-green { border-left-color: var(--success); }
+  .card-address { font-size: 15px; font-weight: 700; color: var(--text-main); }
+  
+  .balise-container { display: flex; flex-wrap: wrap; gap: 8px; }
+  .balise { padding: 4px 8px; border-radius: 4px; font-size: 11px; font-weight: 700; display: flex; align-items: center; gap: 4px; text-transform: uppercase; }
+  .balise-time { background: #F1F5F9; color: var(--text-muted); border: 1px solid var(--border); }
+  .balise-patient { background: #F3E8FF; color: var(--purple); border: 1px solid #E9D5FF; }
+  .balise-als { background: #FEE2E2; color: var(--danger); border: 1px solid #FECACA; }
+  .balise-bls { background: #E0F2FE; color: #0284C7; border: 1px solid #BAE6FD; }
+  
+  .resolve-btn { background: #F1F5F9; border: 1px solid var(--border); padding: 8px; border-radius: 6px; font-size: 12px; font-weight: 600; color: var(--text-main); cursor: pointer; transition: 0.2s; display: flex; align-items: center; justify-content: center; gap: 6px; }
+  .resolve-btn:hover { background: var(--success); color: white; border-color: var(--success); }
+
+</style>
+</head>
+<body>
+
+  <div class="header">
+    <div class="logo">🚨 Smart192 | Command Center</div>
+    <a href="index.html" class="logout">Logout</a>
+  </div>
+
+  <div class="main-wrapper">
+    
+    <div class="kpi-row">
+      <div class="kpi-card">
+        <div class="kpi-title">Active Emergencies</div>
+        <div class="kpi-value val-danger" id="kpi-active">0</div>
+        <div class="kpi-desc">Awaiting AI Dispatch</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-title">Available Ambulances</div>
+        <div class="kpi-value val-success">5</div>
+        <div class="kpi-desc">Ready for deployment</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-title">ALS Units (Advanced)</div>
+        <div class="kpi-value val-primary">2</div>
+        <div class="kpi-desc">Equipped for Code Red</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-title">Missions Launched</div>
+        <div class="kpi-value" style="color: var(--warning);" id="kpi-missions">0</div>
+        <div class="kpi-desc">Current Shift</div>
+      </div>
+    </div>
+
+    <div class="content-grid">
+      
+      <div class="form-panel">
+        <div class="form-header">📞 Log 192 Emergency</div>
+        <form class="form-body" id="emergency-form" onsubmit="addEmergency(event)">
+          
+          <div class="input-group">
+            <label>Location / Address</label>
+            <input type="text" id="call-address" placeholder="e.g. Lac 2" required autocomplete="off">
+          </div>
+
+          <div class="input-row">
+            <div class="input-group">
+              <label>Age</label>
+              <input type="number" id="call-age" placeholder="e.g. 45" required min="0" max="120">
+            </div>
+            <div class="input-group">
+              <label>Gender</label>
+              <select id="call-gender">
+                <option value="M">Male</option>
+                <option value="F">Female</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="input-group">
+            <label>Required Unit Type</label>
+            <select id="call-unit">
+              <option value="ALS">🚑 ALS (Advanced)</option>
+              <option value="BLS">🚑 BLS (Basic)</option>
+            </select>
+          </div>
+
+          <div class="input-group">
+            <label>Triage Priority</label>
+            <select id="call-color">
+              <option value="red">🔴 Code Red (Critical)</option>
+              <option value="yellow">🟡 Code Yellow (Urgent)</option>
+              <option value="green">🟢 Code Green (Minor)</option>
+            </select>
+          </div>
+
+          <button type="submit" class="submit-btn">Deploy Ambulance</button>
+        </form>
+      </div>
+
+      <div class="right-panel">
+        
+        <div class="map-container">
+          <div class="map-badge">🛰️ Live Fleet Tracker: Tunis Region</div>
+          <iframe class="map-iframe" src="https://www.openstreetmap.org/export/embed.html?bbox=10.16%2C36.78%2C10.20%2C36.82&layer=mapnik"></iframe>
+          
+          <div class="marker-amb" style="top: 30%; left: 60%;">🚑</div>
+          <div class="marker-amb" style="top: 70%; left: 30%;">🚑</div>
+          <div class="marker-incident"></div>
+        </div>
+
+        <div class="triage-board">
+          
+          <div class="triage-col">
+            <div class="col-header header-red">
+              <span>Code Red</span>
+              <span class="case-count" id="count-red">0</span>
+            </div>
+            <div class="col-cases" id="queue-red"></div>
+          </div>
+
+          <div class="triage-col">
+            <div class="col-header header-yellow">
+              <span>Code Yellow</span>
+              <span class="case-count" id="count-yellow">0</span>
+            </div>
+            <div class="col-cases" id="queue-yellow"></div>
+          </div>
+
+          <div class="triage-col">
+            <div class="col-header header-green">
+              <span>Code Green</span>
+              <span class="case-count" id="count-green">0</span>
+            </div>
+            <div class="col-cases" id="queue-green"></div>
+          </div>
+
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    let counts = { red: 0, yellow: 0, green: 0 };
+    let totalActive = 0;
+    let totalMissions = 0;
+
+    function addEmergency(event) {
+      event.preventDefault(); 
+
+      const address = document.getElementById('call-address').value;
+      const age = document.getElementById('call-age').value;
+      const gender = document.getElementById('call-gender').value;
+      const unit = document.getElementById('call-unit').value;
+      const color = document.getElementById('call-color').value; 
+      
+      const unitClass = unit === 'ALS' ? 'balise-als' : 'balise-bls';
+      const now = new Date();
+      const timeString = now.getHours().toString().padStart(2, '0') + ':' + now.getMinutes().toString().padStart(2, '0');
+
+      const cardHTML = `
+        <div class="emergency-card card-${color}">
+          <div class="card-address">📍 ${address}</div>
+          
+          <div class="balise-container">
+            <span class="balise balise-time">⏱️ ${timeString}</span>
+            <span class="balise balise-patient">👤 ${age} Y/O - ${gender}</span>
+            <span class="balise ${unitClass}">🚑 ${unit} Req.</span>
+          </div>
+
+          <button class="resolve-btn" onclick="resolveEmergency(this, '${color}')">
+            ✅ Ambulance Arrived
+          </button>
+        </div>
+      `;
+
+      document.getElementById(`queue-${color}`).insertAdjacentHTML('afterbegin', cardHTML);
+
+      counts[color]++;
+      totalActive++;
+      updateCounters();
+      document.getElementById('emergency-form').reset();
+    }
+
+
+    function resolveEmergency(buttonElement, color) {
+  // This represents the signal received from the Driver's Tablet
+  const card = buttonElement.closest('.emergency-card');
+  card.remove(); // The mission is no longer "Pending" or "In Progress"
+  
+  counts[color]--;
+  totalActive--;
+  totalMissions++; // It moves from 'Active' to 'Completed Mission'
+  
+  updateCounters();
+}
+
+    function updateCounters() {
+      // Update Column Counts
+      document.getElementById('count-red').innerText = counts.red;
+      document.getElementById('count-yellow').innerText = counts.yellow;
+      document.getElementById('count-green').innerText = counts.green;
+      
+      // Update Global KPIs at the top!
+      document.getElementById('kpi-active').innerText = totalActive;
+      document.getElementById('kpi-missions').innerText = totalMissions;
+    }
+  </script>
+
+</body>
+</html>

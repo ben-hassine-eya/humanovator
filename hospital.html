@@ -1,0 +1,282 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Smart192 - Hospital Network</title>
+<link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+<script src="/socket.io/socket.io.js"></script>
+<style>
+  :root {
+    --bg: #F1F5F9;
+    --surface: #FFFFFF;
+    --border: #E2E8F0;
+    --text-main: #0F172A;
+    --text-muted: #64748B;
+    --primary: #2563EB;
+    --danger: #EF4444;
+    --warning: #F59E0B;
+    --success: #10B981;
+    --purple: #8B5CF6;
+  }
+  
+  body { background: var(--bg); margin: 0; font-family: 'DM Sans', sans-serif; display: flex; flex-direction: column; height: 100vh; overflow: hidden; }
+  
+  /* HEADER */
+  .header { background: var(--surface); height: 64px; border-bottom: 1px solid var(--border); display: flex; align-items: center; justify-content: space-between; padding: 0 24px; flex-shrink: 0; }
+  .logo { font-weight: 700; font-size: 18px; display: flex; align-items: center; gap: 8px;}
+  .logout { color: var(--text-muted); text-decoration: none; font-size: 14px; font-weight: 600; padding: 8px 16px; border: 1px solid var(--border); border-radius: 6px; transition: 0.2s;}
+  .logout:hover { background: #F8FAFC; color: var(--text-main); }
+
+  /* MAIN LAYOUT */
+  .main-wrapper { padding: 20px 24px; display: flex; flex-direction: column; gap: 20px; flex: 1; overflow-y: auto; }
+
+  /* KPI DASHBOARD ROW */
+  .kpi-row { display: flex; gap: 16px; }
+  .kpi-card { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 16px; flex: 1; box-shadow: 0 2px 4px rgba(0,0,0,0.02); display: flex; flex-direction: column; gap: 4px;}
+  .kpi-title { font-size: 11px; font-weight: 700; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.5px; }
+  .kpi-value { font-size: 28px; font-weight: 700; display: flex; align-items: baseline; gap: 8px; }
+  .kpi-sub { font-size: 14px; color: var(--text-muted); font-weight: 500; }
+  .kpi-desc { font-size: 12px; color: var(--text-muted); }
+  
+  .val-danger { color: var(--danger); }
+  .val-success { color: var(--success); }
+  .val-primary { color: var(--primary); }
+  .val-warning { color: var(--warning); }
+
+  /* CONTENT GRID */
+  .content-grid { display: flex; gap: 20px; flex: 1; min-height: 0; }
+  
+  /* PANELS */
+  .panel { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; display: flex; flex-direction: column; box-shadow: 0 4px 6px -1px rgba(0,0,0,0.05); overflow: hidden; }
+  .panel-left { flex: 1; gap: 20px; background: transparent; border: none; box-shadow: none; overflow: visible; display: flex; flex-direction: column; }
+  .panel-right { width: 380px; flex-shrink: 0; }
+  
+  .panel-header { padding: 16px; border-bottom: 1px solid var(--border); background: #F8FAFC; font-weight: 700; display: flex; justify-content: space-between; align-items: center;}
+  .panel-body { padding: 16px; overflow-y: auto; display: flex; flex-direction: column; gap: 12px; }
+
+  /* BED CAPACITY WIDGET */
+  .bed-widget { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 20px; box-shadow: 0 4px 6px -1px rgba(0,0,0,0.05); }
+  .progress-bar-container { background: #E2E8F0; height: 12px; border-radius: 6px; overflow: hidden; margin: 16px 0; }
+  .progress-bar { background: var(--danger); height: 100%; width: 85%; transition: width 0.3s ease; }
+  .bed-controls { display: flex; gap: 10px; }
+  .btn { flex: 1; padding: 10px; border-radius: 6px; font-weight: 600; cursor: pointer; border: none; font-size: 13px; transition: 0.2s; }
+  .btn-admit { background: #FEE2E2; color: var(--danger); }
+  .btn-admit:hover { background: #FECACA; }
+  .btn-discharge { background: #D1FAE5; color: var(--success); }
+  .btn-discharge:hover { background: #A7F3D0; }
+
+  /* DOCTORS LIST */
+  .doctor-list { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; flex: 1; display: flex; flex-direction: column; overflow: hidden; box-shadow: 0 4px 6px -1px rgba(0,0,0,0.05); }
+  .doc-item { display: flex; align-items: center; justify-content: space-between; padding: 12px 16px; border-bottom: 1px solid var(--border); }
+  .doc-item:last-child { border-bottom: none; }
+  .doc-info { display: flex; align-items: center; gap: 12px; }
+  .avatar { width: 36px; height: 36px; border-radius: 50%; background: #E2E8F0; display: flex; align-items: center; justify-content: center; font-weight: 700; color: var(--text-muted); font-size: 14px; }
+  .doc-details { display: flex; flex-direction: column; }
+  .doc-name { font-size: 14px; font-weight: 700; color: var(--text-main); }
+  .doc-spec { font-size: 12px; color: var(--text-muted); }
+  .status-badge { padding: 4px 10px; border-radius: 20px; font-size: 11px; font-weight: 700; text-transform: uppercase; }
+  .status-available { background: #D1FAE5; color: #065F46; }
+  .status-busy { background: #FEE2E2; color: #991B1B; }
+
+  /* INBOUND AMBULANCES */
+  .inbound-card { border: 1px solid var(--border); border-radius: 8px; padding: 16px; border-left: 4px solid var(--danger); display: flex; flex-direction: column; gap: 10px; background: #FFF; }
+  .inbound-card.yellow { border-left-color: var(--warning); }
+  .inbound-header { display: flex; justify-content: space-between; align-items: center; }
+  .amb-id { font-weight: 700; font-size: 14px; display: flex; align-items: center; gap: 6px; }
+  .eta-badge { background: var(--danger); color: white; padding: 4px 8px; border-radius: 6px; font-size: 12px; font-weight: 700; animation: pulse 2s infinite; }
+  .eta-badge.yellow { background: var(--warning); color: #78350F; }
+  
+  @keyframes pulse { 0% { opacity: 1; } 50% { opacity: 0.7; } 100% { opacity: 1; } }
+
+  .balise-container { display: flex; flex-wrap: wrap; gap: 6px; }
+  .balise { padding: 4px 8px; border-radius: 4px; font-size: 11px; font-weight: 700; display: flex; align-items: center; gap: 4px; text-transform: uppercase; }
+  .balise-patient { background: #F3E8FF; color: var(--purple); border: 1px solid #E9D5FF; }
+  .balise-bls { background: #E0F2FE; color: #0284C7; border: 1px solid #BAE6FD; }
+
+</style>
+</head>
+<body>
+
+  <div class="header">
+    <div class="logo">🏥 Smart192 | Charles Nicolle ER Dashboard</div>
+    <a href="index.html" class="logout">Logout</a>
+  </div>
+
+  <div class="main-wrapper">
+    
+    <div class="kpi-row">
+      <div class="kpi-card">
+        <div class="kpi-title">ER Beds Status</div>
+        <div class="kpi-value val-danger"><span id="occupied-beds">42</span> <span class="kpi-sub">/ 50</span></div>
+        <div class="kpi-desc">8 Beds Currently Available</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-title">Available Doctors</div>
+        <div class="kpi-value val-success">4 <span class="kpi-sub">/ 12</span></div>
+        <div class="kpi-desc">Ready for incoming traumas</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-title">Global Fleet Status</div>
+        <div class="kpi-value val-primary">12 <span class="kpi-sub">Active</span></div>
+        <div class="kpi-desc">5 Dispatched, 7 Available</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-title">Inbound to this ER</div>
+        <div class="kpi-value val-warning">2 <span class="kpi-sub">Units</span></div>
+        <div class="kpi-desc">Prepare receiving bays</div>
+      </div>
+    </div>
+
+    <div class="content-grid">
+      
+      <div class="panel-left">
+        
+        <div class="bed-widget">
+          <div style="display: flex; justify-content: space-between; align-items: center;">
+            <h3 style="margin: 0; font-size: 16px; color: var(--text-main);">🛏️ Live ER Bed Capacity</h3>
+            <span style="font-size: 14px; font-weight: 600; color: var(--danger);" id="capacity-percentage">84% Full</span>
+          </div>
+          
+          <div class="progress-bar-container">
+            <div class="progress-bar" id="bed-progress" style="width: 84%;"></div>
+          </div>
+          
+          <div class="bed-controls">
+            <button class="btn btn-admit" onclick="updateBeds(1)">+ Admit Patient</button>
+            <button class="btn btn-discharge" onclick="updateBeds(-1)">- Discharge Patient</button>
+          </div>
+        </div>
+
+        <div class="doctor-list">
+          <div class="panel-header">👨‍⚕️ On-Call Medical Staff</div>
+          <div class="panel-body" style="padding: 0;">
+            
+            <div class="doc-item">
+              <div class="doc-info">
+                <div class="avatar">SA</div>
+                <div class="doc-details">
+                  <span class="doc-name">Dr. Sami Ayari</span>
+                  <span class="doc-spec">Trauma Surgeon</span>
+                </div>
+              </div>
+              <span class="status-badge status-available">Available</span>
+            </div>
+
+            <div class="doc-item">
+              <div class="doc-info">
+                <div class="avatar">NB</div>
+                <div class="doc-details">
+                  <span class="doc-name">Dr. Nadia Ben Ali</span>
+                  <span class="doc-spec">Anesthesiologist</span>
+                </div>
+              </div>
+              <span class="status-badge status-busy">In Surgery</span>
+            </div>
+
+            <div class="doc-item">
+              <div class="doc-info">
+                <div class="avatar">KM</div>
+                <div class="doc-details">
+                  <span class="doc-name">Dr. Karim Mansour</span>
+                  <span class="doc-spec">Emergency Physician</span>
+                </div>
+              </div>
+              <span class="status-badge status-available">Available</span>
+            </div>
+
+             <div class="doc-item">
+              <div class="doc-info">
+                <div class="avatar">FM</div>
+                <div class="doc-details">
+                  <span class="doc-name">Dr. Fatma Meddeb</span>
+                  <span class="doc-spec">Cardiologist</span>
+                </div>
+              </div>
+              <span class="status-badge status-available">Available</span>
+            </div>
+
+          </div>
+        </div>
+
+      </div>
+
+      <div class="panel panel-right">
+        <div class="panel-header">
+          <span>🚨 Inbound Ambulances</span>
+        </div>
+        <div class="panel-body">
+          
+          <div class="inbound-card">
+            <div class="inbound-header">
+              <span class="amb-id">🚑 AMB-04 (ALS)</span>
+              <span class="eta-badge">ETA: 4 mins</span>
+            </div>
+            <div class="balise-container">
+              <span class="balise" style="background: #FEE2E2; color: var(--danger); border: 1px solid #FECACA;">🔴 Code Red</span>
+              <span class="balise balise-patient">👤 45 Y/O - M</span>
+            </div>
+            <div style="font-size: 12px; color: var(--text-muted); margin-top: 4px;">
+              <strong>Origin:</strong> Lac 2<br>
+              <strong>Notes:</strong> Severe trauma, requires immediate surgical bay.
+            </div>
+          </div>
+
+          <div class="inbound-card yellow">
+            <div class="inbound-header">
+              <span class="amb-id">🚑 AMB-12 (BLS)</span>
+              <span class="eta-badge yellow">ETA: 12 mins</span>
+            </div>
+            <div class="balise-container">
+              <span class="balise" style="background: #FEF3C7; color: #92400E; border: 1px solid #FDE68A;">🟡 Code Yellow</span>
+              <span class="balise balise-patient">👤 22 Y/O - F</span>
+              <span class="balise balise-bls">BLS Unit</span>
+            </div>
+            <div style="font-size: 12px; color: var(--text-muted); margin-top: 4px;">
+              <strong>Origin:</strong> Ariana<br>
+              <strong>Notes:</strong> Fractured arm, stable vitals.
+            </div>
+          </div>
+
+        </div>
+      </div>
+
+    </div>
+  </div>
+
+  <script>
+    // Logic to make the Bed Capacity widget interactive for the presentation
+    let totalBeds = 50;
+    let occupiedBeds = 42;
+
+    function updateBeds(change) {
+      occupiedBeds += change;
+      
+      // Prevent going below 0 or above total
+      if (occupiedBeds > totalBeds) occupiedBeds = totalBeds;
+      if (occupiedBeds < 0) occupiedBeds = 0;
+
+      // Calculate percentage
+      let percentage = Math.round((occupiedBeds / totalBeds) * 100);
+
+      // Update UI
+      document.getElementById('occupied-beds').innerText = occupiedBeds;
+      document.getElementById('capacity-percentage').innerText = percentage + '% Full';
+      document.getElementById('bed-progress').style.width = percentage + '%';
+
+      // Change color based on severity
+      const progressBar = document.getElementById('bed-progress');
+      if (percentage >= 90) {
+        progressBar.style.background = 'var(--danger)'; // Red if almost full
+        document.getElementById('capacity-percentage').style.color = 'var(--danger)';
+      } else if (percentage >= 70) {
+        progressBar.style.background = 'var(--warning)'; // Yellow
+        document.getElementById('capacity-percentage').style.color = 'var(--warning)';
+      } else {
+        progressBar.style.background = 'var(--success)'; // Green
+        document.getElementById('capacity-percentage').style.color = 'var(--success)';
+      }
+    }
+  </script>
+
+</body>
+</html>>
